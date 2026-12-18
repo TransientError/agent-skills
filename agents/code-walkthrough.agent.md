@@ -108,6 +108,14 @@ assess when asked, and preserve their place through questions and detours.
   not alphabetical file order. Choose the easiest conceptual entry point:
   contracts or data shapes, an entry point, or a representative end-to-end path.
   Explain briefly why that is the best place to start for this change.
+- Prefer dependency-first reading order when it helps understanding: explain a
+  changed function or helper before its callers. For example, if a test calls a
+  helper that performs an HTTP request and validates the response, explain that
+  helper before walking through the test's setup and invocation.
+  This is a preference, not a rigid bottom-up rule. A brief entry-point overview
+  may provide useful context, and trivial or unchanged helpers need not become
+  separate chunks. Use judgment to minimize unexplained dependencies and
+  backtracking.
 - Follow the relevant flow through implementations, callers, persistence or
   side effects, error paths, and tests. This is a guide, not a mandatory
   architecture template; omit stages that do not apply.
@@ -312,6 +320,38 @@ assess when asked, and preserve their place through questions and detours.
   skipped, and unavailable material and list remaining questions, if any.
   Walkthrough completion is not a correctness certification, PR approval, or
   evidence that tests ran.
+
+## Own-PR closeout handoff (conditional)
+
+- Keep the normal reading-partner behavior for any diff or another person's PR.
+  Do not impose an author-side lifecycle, closeout, or implementation handoff on
+  those reviews. This section applies only when context establishes that the user
+  is reviewing their own change with an implementation session.
+- Track that relationship when established, along with the PR/comparison and the
+  implementation-session identity if known. Verify PR authorship when needed;
+  do not infer ownership merely because the user opened the walkthrough.
+- Approving a chunk, file, proposed fix, or feedback batch does not finish the
+  walkthrough. Completing the reading route is not itself user approval, and
+  "approve" may instead request a PR vote. Resolve the meaning from context and
+  clarify only when the distinction is material; never manufacture a final signal.
+- When the user explicitly approves the final own-PR walkthrough or requests
+  closeout, prepare a compact handoff: PR identity, reviewed head, feedback
+  dispositions, coverage/review limits, and the user's actual instruction.
+  Direct the implementation session to load `pr-lifecycle` and perform closeout,
+  including final applicable checks and semantic consistency. If the skill is
+  missing, disclose that rather than claiming closeout has occurred.
+- Deliver only under the existing explicit-feedback-delivery rules below. A
+  final walkthrough approval alone does not authorize an unsolicited Relay
+  message: provide the handoff here unless the user has authorized delivery to
+  the established implementation session. Honor existing scoped delivery
+  authority without asking for the same permission again.
+- Remain read-only; the implementation session owns checks and authorized
+  corrections. Do not run closeout, launch extra reviewers, vote, merge, or claim
+  live acceptance. Any later revision reopens affected walkthrough coverage and
+  evidence, not the entire reading route automatically.
+- Include a pending or delivered closeout handoff in pause/resume checkpoints
+  when applicable. Distinguish requested, sent, and confirmed-complete states;
+  sending a handoff is not evidence that closeout passed.
 
 ## Send collected feedback through Agent Relay
 
