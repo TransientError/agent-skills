@@ -45,12 +45,12 @@ server="/tmp/nvim-copilot-$session"
 command -v nvim >/dev/null 2>&1 || fail 'Neovim (nvim) is not on PATH.'
 
 probe() {
-    nvim --server "$server" --remote-expr '1' >/dev/null 2>&1
+    nvim --headless --server "$server" --remote-expr '1' >/dev/null 2>&1
 }
 
 if [ "$action" = close ]; then
     if probe; then
-        nvim --server "$server" --remote-send '<C-\><C-N>:qa!<CR>' ||
+        nvim --headless --server "$server" --remote-send '<C-\><C-N>:qa!<CR>' ||
             fail 'Could not close Neovide.'
         printf 'Closed Neovide for session %s.\n' "$session"
     else
@@ -75,9 +75,9 @@ if ! probe; then
     done
 fi
 
-nvim --server "$server" --remote "$file" || fail 'File could not be opened.'
+nvim --headless --server "$server" --remote "$file" || fail 'File could not be opened.'
 if [ -n "$line" ]; then
-    nvim --server "$server" --remote-expr "cursor($line, 1)" >/dev/null ||
+    nvim --headless --server "$server" --remote-expr "cursor($line, 1)" >/dev/null ||
         fail 'Could not jump to the requested line.'
 fi
 printf 'Opened in Neovide: %s\n' "$file"

@@ -81,13 +81,13 @@ class NeovideTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 calls = self.calls()
                 launch = ["neovide", ["--fork", "--", "--listen", "/tmp/nvim-copilot-test-session"]]
-                probe = ["nvim", ["--server", "/tmp/nvim-copilot-test-session", "--remote-expr", "1"]]
+                probe = ["nvim", ["--headless", "--server", "/tmp/nvim-copilot-test-session", "--remote-expr", "1"]]
                 self.assertEqual(calls[0], probe)
                 self.assertEqual(calls.count(launch), 1)
                 self.assertIn(probe, calls[calls.index(launch) + 1:])
                 self.assertEqual(calls[-2:], [
-                    ["nvim", ["--server", "/tmp/nvim-copilot-test-session", "--remote", str(self.directory / filename)]],
-                    ["nvim", ["--server", "/tmp/nvim-copilot-test-session", "--remote-expr", "cursor(42, 1)"]],
+                    ["nvim", ["--headless", "--server", "/tmp/nvim-copilot-test-session", "--remote", str(self.directory / filename)]],
+                    ["nvim", ["--headless", "--server", "/tmp/nvim-copilot-test-session", "--remote-expr", "cursor(42, 1)"]],
                 ])
 
     def test_existing_server_is_reused_and_open_failure_is_reported(self):
@@ -155,50 +155,102 @@ class NeovideTests(unittest.TestCase):
                     self.assertFalse(any(tool == "neovide" for tool, _ in self.calls()))
                     sends = [args for _, args in self.calls() if "--remote-send" in args]
                     self.assertEqual(sends, [
-                        ["--server", "/tmp/nvim-copilot-test-session", "--remote-send", r"<C-\><C-N>:qa!<CR>"]
+                        ["--headless", "--server", "/tmp/nvim-copilot-test-session", "--remote-send", r"<C-\><C-N>:qa!<CR>"]
                     ] if running else [])
 
-    @unittest.skipUnless(shutil.which("nvim"), "Neovim not installed")
+@unittest.skipUnless(shutil.which("nvim"), "Neovim not installed")
+@unittest.skipIf(os.name == "nt" and not shutil.which("pwsh"), "PowerShell not installed")
+class RealNeovideTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="neovide-test-")
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+        self.command = (
+            ["pwsh", "-NoProfile", "-File", str(SCRIPTS / "Neovide-Session.ps1")]
+            if os.name == "nt" else ["sh", str(SCRIPTS / "neovide-session.sh")]
+        )
+
     def test_real_neovim_opens_literal_filename_at_requested_line_and_closes(self):
+        self.check_real_editor(launch_gui=False)
+
+    @unittest.skipUnless(os.environ.get("NEOVIDE_GUI_TESTS") == "1" and shutil.which("neovide"),
+                         "Set NEOVIDE_GUI_TESTS=1 to launch a real Neovide GUI")
+    def test_real_neovide_launch_reuse_and_close(self):
+        self.check_real_editor(launch_gui=True)
+
+    def check_real_editor(self, launch_gui):
         session = "neovide-test-" + uuid.uuid4().hex
-        server = "/tmp/nvim-copilot-" + session
+        server = (r"\\.\pipe\nvim-copilot-" if os.name == "nt"
+                  else "/tmp/nvim-copilot-") + session
         filename = self.directory / "space ' quote | bracket [x].txt"
+        if os.name == "nt":
+            filename = self.directory / "space ' quote & bracket [x].txt"
         filename.write_text("example\n" * 50, encoding="utf-8")
         nvim = shutil.which("nvim")
-        process = subprocess.Popen([nvim, "--headless", "--clean", "-n", "--listen", server],
-                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL)
+        env = dict(os.environ, COPILOT_AGENT_SESSION_ID=session)
+        command = self.command
+        process = None
+        if not launch_gui:
+            process = subprocess.Popen([nvim, "--headless", "--clean", "-n", "--listen", server],
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL)
 
         def cleanup():
-            if process.poll() is None:
-                process.terminate()
-            process.wait(timeout=5)
+            subprocess.run(command + ["close"], env=env, capture_output=True, timeout=15)
+            if process is not None:
+                if process.poll() is None:
+                    process.terminate()
+                process.wait(timeout=5)
 
         self.addCleanup(cleanup)
-        env = dict(os.environ, COPILOT_AGENT_SESSION_ID=session)
-        command = ["sh", str(SCRIPTS / "neovide-session.sh")]
-        for _ in range(50):
-            probe = subprocess.run([nvim, "--server", server, "--remote-expr", "1"],
-                                   capture_output=True, timeout=5)
-            if probe.returncode == 0:
-                break
-            time.sleep(0.1)
-        else:
-            self.fail("Headless Neovim did not become ready.")
+        if not launch_gui:
+            for _ in range(50):
+                probe = subprocess.run([nvim, "--headless", "--server", server, "--remote-expr", "1"],
+                                       capture_output=True, timeout=5)
+                if probe.returncode == 0:
+                    break
+                time.sleep(0.1)
+            else:
+                self.fail("Headless Neovim did not become ready.")
 
         result = subprocess.run(command + ["open", str(filename), "042"],
+                                env=env, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("\x1b", result.stdout + result.stderr)
+        result = subprocess.run(
+            [nvim, "--headless", "--server", server, "--remote-expr",
+             """json_encode([expand('%:p'), line('.'), getpid()])"""],
+            capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        first_state = json.loads(result.stdout)
+        self.assertEqual(first_state[:2], [str(filename), 42])
+        result = subprocess.run(command + ["open", str(filename), "7"],
                                 env=env, capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
         result = subprocess.run(
-            [nvim, "--server", server, "--remote-expr",
-             """json_encode([expand('%:p'), line('.')])"""],
+            [nvim, "--headless", "--server", server, "--remote-expr",
+             """json_encode([line('.'), getpid()])"""],
             capture_output=True, text=True, timeout=5)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout), [str(filename), 42])
+        self.assertEqual(json.loads(result.stdout), [7, first_state[2]])
         result = subprocess.run(command + ["close"], env=env, capture_output=True,
                                 text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(process.wait(timeout=5), 0)
+        self.assertNotIn("\x1b", result.stdout + result.stderr)
+        if process is not None:
+            self.assertEqual(process.wait(timeout=5), 0)
+        for _ in range(50):
+            probe = subprocess.run([nvim, "--headless", "--server", server, "--remote-expr", "1"],
+                                   capture_output=True, timeout=5)
+            if probe.returncode != 0:
+                break
+            time.sleep(0.1)
+        else:
+            self.fail("Neovim did not close.")
+        result = subprocess.run(command + ["close"], env=env, capture_output=True,
+                                text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("No Neovide server running", result.stdout)
 
 
 if __name__ == "__main__":

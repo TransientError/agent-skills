@@ -29,13 +29,13 @@ try {
     $null = Get-Command nvim -CommandType Application -ErrorAction Stop
 
     function Test-Server {
-        & nvim --server $server --remote-expr '1' *> $null
+        & nvim --headless --server $server --remote-expr '1' *> $null
         return $LASTEXITCODE -eq 0
     }
 
     if ($Action -eq 'close') {
         if (Test-Server) {
-            & nvim --server $server --remote-send '<C-\><C-N>:qa!<CR>'
+            & nvim --headless --server $server --remote-send '<C-\><C-N>:qa!<CR>'
             if ($LASTEXITCODE -ne 0) { throw 'Could not close Neovide.' }
             Write-Output "Closed Neovide for session $session."
         } else {
@@ -60,10 +60,10 @@ try {
         }
     }
 
-    & nvim --server $server --remote $File
+    & nvim --headless --server $server --remote $File
     if ($LASTEXITCODE -ne 0) { throw 'File could not be opened.' }
     if ($PSBoundParameters.ContainsKey('Line')) {
-        & nvim --server $server --remote-expr "cursor($Line, 1)" > $null
+        & nvim --headless --server $server --remote-expr "cursor($Line, 1)" > $null
         if ($LASTEXITCODE -ne 0) { throw 'Could not jump to the requested line.' }
     }
     Write-Output "Opened in Neovide: $File"
