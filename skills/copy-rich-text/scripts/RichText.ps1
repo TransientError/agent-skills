@@ -147,7 +147,10 @@ function Set-RichTextClipboard {
 
     Add-Type -AssemblyName System.Windows.Forms
     $data = [System.Windows.Forms.DataObject]::new()
-    $data.SetData([System.Windows.Forms.DataFormats]::Html, $Payload.Html)
+    # CF_HTML is UTF-8; WinForms can marshal a string using the ANSI code page.
+    $htmlBytes = [System.Text.Encoding]::UTF8.GetBytes($Payload.Html + [char]0)
+    $htmlStream = [System.IO.MemoryStream]::new($htmlBytes)
+    $data.SetData([System.Windows.Forms.DataFormats]::Html, $htmlStream)
     $data.SetData([System.Windows.Forms.DataFormats]::UnicodeText, $Payload.Text)
     [System.Windows.Forms.Clipboard]::SetDataObject($data, $true)
     if (-not [System.Windows.Forms.Clipboard]::ContainsData([System.Windows.Forms.DataFormats]::Html) -or

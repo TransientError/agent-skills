@@ -359,10 +359,24 @@ function Add-Type { param($AssemblyName) }
                     f"$source = Get-Content -LiteralPath {literal(SCRIPTS / 'RichText.ps1')} -Raw -Encoding UTF8; "
                     "$source = $source.Replace('[System.Windows.Forms.', '[CopilotRichTextClipboardTest.'); "
                     ". ([scriptblock]::Create($source)); " + r"""
-$payload = [pscustomobject]@{ Html = 'rendered'; Text = 'fallback' }
+$text = 'service' + [char]0x2019 + 's ' + [char]0x201c + 'automation' + [char]0x201d +
+    ' ' + [char]0x6f22 + [char]::ConvertFromUtf32(0x1f680)
+$document = [pscustomobject]@{ paragraphs = @(
+    ,@([pscustomobject]@{ text = $text })
+) }
+$payload = ConvertTo-RichTextPayload -Document $document
 Set-RichTextClipboard -Payload $payload
 $data = [CopilotRichTextClipboardTest.Clipboard]::Data.Values
-if ($data['HTML Format'] -cne 'rendered' -or $data['UnicodeText'] -cne 'fallback' -or
+if ($data['HTML Format'] -isnot [System.IO.MemoryStream]) {
+    throw 'CF_HTML must be an explicit UTF-8 byte stream, not an ANSI-marshaled string'
+}
+$bytes = $data['HTML Format'].ToArray()
+$expected = [Text.Encoding]::UTF8.GetBytes($payload.Html + [char]0)
+if ([Convert]::ToBase64String($bytes) -cne [Convert]::ToBase64String($expected)) {
+    throw 'CF_HTML bytes must preserve Unicode and include a trailing NUL'
+}
+$html = [Text.UTF8Encoding]::new($false, $true).GetString($bytes, 0, $bytes.Length - 1)
+if ($html -cne $payload.Html -or $data['UnicodeText'] -cne $text -or
     -not [CopilotRichTextClipboardTest.Clipboard]::Persistent -or $data.Count -ne 2) {
     throw 'Wrong clipboard data or persistence'
 }
